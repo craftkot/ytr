@@ -186,6 +186,8 @@ public final class ServerBiomeSurfaceTransaction {
                     throw new IllegalStateException("Player entered biome safety halo");
                 var expected=forward?change.original():change.replacement();
                 var target=forward?change.replacement():change.original();
+                if(!level.hasChunkAt(change.pos()))
+                    throw new IllegalStateException("Biome chunk unloaded before write: "+change.pos());
                 if(!matchesGuard(level.getBlockState(change.pos()),expected))
                     throw new IllegalStateException("Stale changed forest cell "+change.pos());
                 // Include the CURRENT block in compensation, even if vanilla
