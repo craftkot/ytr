@@ -34,6 +34,14 @@ public final class ServerBiomeSurfaceTransaction {
     private final List<Guard> volume;
     private final List<Guard> changes;
     private boolean applied;
+    private boolean recoveryRequired;
+
+    public boolean recoveryRequired(){return recoveryRequired;}
+
+    private void requireHealthy() {
+        if(recoveryRequired)
+            throw new IllegalStateException("Biome transaction requires recovery; further writes prohibited");
+    }
 
     public ServerBiomeSurfaceTransaction(ServerLevel level,BooleanSupplier safe) {
         requireDisposable();
@@ -196,13 +204,16 @@ public final class ServerBiomeSurfaceTransaction {
                 var cell=changes.get(i);
                 var restore=forward?cell.original():cell.replacement();
                 try {
-                    if(!matchesGuard(level.getBlockState(cell.pos()),restore)
-                            && (!level.setBlock(cell.pos(),restore,FLAGS)
-                                || !matchesGuard(level.getBlockState(cell.pos()),restore)))
-                        failure.addSuppressed(new IllegalStateException(
-                                "Biome compensation failed at "+cell.pos()));
+                    if(!level.hasChunkAt(cell.pos()))
+                        throw new IllegalStateException("Biome compensation chunk unloaded: "+cell.pos());
+                    if(!matchesGuard(level.getBlockState(cell.pos()),restore)) {
+                        level.setBlock(cell.pos(),restore,FLAGS);
+                        if(!matchesGuard(level.getBlockState(cell.pos()),restore))
+                            throw new IllegalStateException("Biome compensation failed at "+cell.pos());
+                    }
                 } catch(RuntimeException compensation) {
-                    failure.addSuppressed(compensation);
+                    recoveryRequired=true;
+                    if(compensation!=failure)failure.addSuppressed(compensation);
                 }
             }
             throw failure;
@@ -212,6 +223,7 @@ public final class ServerBiomeSurfaceTransaction {
     public int apply() {
         if(!level.getServer().isSameThread())
             throw new IllegalStateException("Biome surface mutation requires server thread");
+        requireHealthy();
         if(applied)throw new IllegalStateException("Forest already changed to snowy taiga");
         validate(false);
         int changed=write(true);
@@ -221,6 +233,7 @@ public final class ServerBiomeSurfaceTransaction {
     public int rollback() {
         if(!level.getServer().isSameThread())
             throw new IllegalStateException("Biome surface mutation requires server thread");
+        requireHealthy();
         if(!applied)throw new IllegalStateException("Snowy biome surface not applied");
         validate(true);
         int changed=write(false);
