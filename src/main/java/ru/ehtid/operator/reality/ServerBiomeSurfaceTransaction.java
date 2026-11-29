@@ -208,7 +208,12 @@ public final class ServerBiomeSurfaceTransaction {
                 try {
                     if(!level.hasChunkAt(cell.pos()))
                         throw new IllegalStateException("Biome compensation chunk unloaded: "+cell.pos());
-                    if(!matchesGuard(level.getBlockState(cell.pos()),restore)) {
+                    var actual=level.getBlockState(cell.pos());
+                    var written=forward?cell.replacement():cell.original();
+                    if(!matchesGuard(actual,restore)) {
+                        // Never overwrite an unexpected third state during compensation.
+                        if(!matchesGuard(actual,written))
+                            throw new IllegalStateException("Biome compensation conflict at "+cell.pos());
                         level.setBlock(cell.pos(),restore,FLAGS);
                         if(!matchesGuard(level.getBlockState(cell.pos()),restore))
                             throw new IllegalStateException("Biome compensation failed at "+cell.pos());
