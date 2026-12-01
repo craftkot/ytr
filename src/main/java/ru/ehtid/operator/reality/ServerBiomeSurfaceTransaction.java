@@ -188,17 +188,23 @@ public final class ServerBiomeSurfaceTransaction {
                         || !matchesGuard(level.getBlockState(change.pos()),target))
                     throw new IllegalStateException("Physical snow/tree update failed at "+change.pos());
             }
+            validate(forward);
             return changes.size();
         } catch(RuntimeException failure) {
             for(int i=touched-1;i>=0;i--) {
                 var cell=changes.get(i);
                 var restore=forward?cell.original():cell.replacement();
                 try {
-                    if(!matchesGuard(level.getBlockState(cell.pos()),restore)
-                            && (!level.setBlock(cell.pos(),restore,FLAGS)
-                                || !matchesGuard(level.getBlockState(cell.pos()),restore)))
-                        failure.addSuppressed(new IllegalStateException(
-                                "Biome compensation failed at "+cell.pos()));
+                    if(!level.hasChunkAt(cell.pos()))
+                        throw new IllegalStateException("Biome compensation chunk unloaded at "+cell.pos());
+                    var actual=level.getBlockState(cell.pos());
+                    var written=forward?cell.replacement():cell.original();
+                    if(matchesGuard(actual,restore))continue;
+                    if(!matchesGuard(actual,written))
+                        throw new IllegalStateException("Biome compensation conflict at "+cell.pos());
+                    if(!level.setBlock(cell.pos(),restore,FLAGS)
+                            || !matchesGuard(level.getBlockState(cell.pos()),restore))
+                        throw new IllegalStateException("Biome compensation failed at "+cell.pos());
                 } catch(RuntimeException compensation) {
                     failure.addSuppressed(compensation);
                 }
@@ -211,7 +217,6 @@ public final class ServerBiomeSurfaceTransaction {
         if(applied)throw new IllegalStateException("Forest already changed to snowy taiga");
         validate(false);
         int changed=write(true);
-        validate(true);
         applied=true;
         return changed;
     }
@@ -219,7 +224,6 @@ public final class ServerBiomeSurfaceTransaction {
         if(!applied)throw new IllegalStateException("Snowy biome surface not applied");
         validate(true);
         int changed=write(false);
-        validate(false);
         applied=false;
         return changed;
     }
